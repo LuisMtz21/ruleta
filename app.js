@@ -20,6 +20,79 @@
   let history = [];
   let winnerHistory = [];
 
+  let audioContext = null;
+  let lastTickSector = null;
+
+  function getAudioContext() {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return null;
+    if (!audioContext) audioContext = new AudioContextClass();
+    if (audioContext.state === 'suspended') audioContext.resume();
+    return audioContext;
+  }
+
+  function playWheelTick(speed) {
+    const audio = getAudioContext();
+    if (!audio) return;
+    const now = audio.currentTime;
+    const oscillator = audio.createOscillator();
+    const gain = audio.createGain();
+    oscillator.type = 'square';
+    oscillator.frequency.setValueAtTime(1050 + Math.min(500, speed * 75), now);
+    oscillator.frequency.exponentialRampToValueAtTime(420, now + 0.025);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.055, now + 0.003);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.035);
+    oscillator.connect(gain);
+    gain.connect(audio.destination);
+    oscillator.start(now);
+    oscillator.stop(now + 0.04);
+  }
+
+  // Fanfarria original sintetizada; no utiliza audio extraído de videojuegos.
+  function playWinnerSound() {
+    const audio = getAudioContext();
+    if (!audio) return;
+    const notes = [
+      { frequency: 784, start: 0, duration: 0.13 },
+      { frequency: 988, start: 0.12, duration: 0.13 },
+      { frequency: 1175, start: 0.24, duration: 0.18 },
+      { frequency: 1568, start: 0.43, duration: 0.34 },
+      { frequency: 1175, start: 0.78, duration: 0.12 },
+      { frequency: 1568, start: 0.91, duration: 0.42 }
+    ];
+    const origin = audio.currentTime + 0.03;
+    notes.forEach(note => {
+      const oscillator = audio.createOscillator();
+      const gain = audio.createGain();
+      oscillator.type = 'square';
+      oscillator.frequency.setValueAtTime(note.frequency, origin + note.start);
+      gain.gain.setValueAtTime(0.0001, origin + note.start);
+      gain.gain.exponentialRampToValueAtTime(0.12, origin + note.start + 0.012);
+      gain.gain.setValueAtTime(0.12, origin + note.start + note.duration * 0.65);
+      gain.gain.exponentialRampToValueAtTime(0.0001, origin + note.start + note.duration);
+      oscillator.connect(gain);
+      gain.connect(audio.destination);
+      oscillator.start(origin + note.start);
+      oscillator.stop(origin + note.start + note.duration + 0.01);
+    });
+    // Pequeños destellos agudos para darle un remate festivo.
+    [2093, 2637, 3136].forEach((frequency, index) => {
+      const oscillator = audio.createOscillator();
+      const gain = audio.createGain();
+      const start = origin + 0.48 + index * 0.11;
+      oscillator.type = 'triangle';
+      oscillator.frequency.setValueAtTime(frequency, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(0.045, start + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.16);
+      oscillator.connect(gain);
+      gain.connect(audio.destination);
+      oscillator.start(start);
+      oscillator.stop(start + 0.17);
+    });
+  }
+
   function getNames() {
     return input.value.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
   }
@@ -157,6 +230,8 @@
   function spin() {
     if (spinning || names.length < 2) return;
     saveNamesToHistory(names);
+    getAudioContext();
+    lastTickSector = null;
     spinning = true; spinButton.disabled = true;
     const winnerIndex = Math.floor(Math.random() * names.length);
     const arc = Math.PI * 2 / names.length;
@@ -173,13 +248,22 @@
     function frame(now) {
       const t = Math.min(1, (now - startTime) / duration);
       const eased = 1 - Math.pow(1 - t, 4);
+      const previousRotation = rotation;
       rotation = start + total * eased;
+      const speed = Math.abs(rotation - previousRotation) * 60;
+      const tickSector = Math.floor((rotation + Math.PI / 2) / arc);
+      if (lastTickSector === null) lastTickSector = Math.floor((previousRotation + Math.PI / 2) / arc);
+      if (tickSector !== lastTickSector) {
+        playWheelTick(speed);
+        lastTickSector = tickSector;
+      }
       draw();
       if (t < 1) requestAnimationFrame(frame);
       else {
         rotation = ((rotation % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
         spinning = false; spinButton.disabled = false;
         winnerText.textContent = names[winnerIndex];
+        playWinnerSound();
         addWinnerToHistory(names[winnerIndex]);
         dialog.showModal();
       }
