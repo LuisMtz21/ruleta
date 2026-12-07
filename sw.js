@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ruleta-nombres-v5';
+const CACHE_NAME = 'ruleta-nombres-v6';
 const ASSETS = [
   './',
   './index.html',
